@@ -1,0 +1,34 @@
+services:
+  mongodb:
+    image: mongo:7
+    container_name: cuisine-mongo
+    volumes:
+      - C:\CuisineData:/data/db
+    ports:
+      - "27017:27017"
+    environment:
+      MONGO_INITDB_DATABASE: gestion_cuisine
+
+  backend:
+    build: ./backend
+    container_name: cuisine-api
+    ports:
+      - "8000:8000"
+    environment:
+      - MONGODB_URL=mongodb://mongodb:27017
+      - MONGODB_DB=gestion_cuisine
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+    depends_on:
+      - mongodb
+    volumes:
+      - ./backend/app:/app/app
+      - C:\CuisineImages:/app/uploads
+
+  frontend:
+    build: ./frontend
+    container_name: cuisine-web
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+
