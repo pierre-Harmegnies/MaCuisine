@@ -65,8 +65,21 @@ export async function deleteRecipe(slug: string): Promise<void> {
   return request<void>(`${API}/recipes/${slug}`, { method: "DELETE" });
 }
 
-export async function fetchTags(): Promise<string[]> {
-  return request<string[]>(`${API}/recipes/tags`);
+export interface TagCount { tag: string; count: number; }
+
+export async function fetchTags(): Promise<TagCount[]> {
+  return request<TagCount[]>(`${API}/recipes/tags`);
+}
+
+export async function importJsonRecipe(
+  file: File
+): Promise<ExtractedRecipe> {
+  const form = new FormData();
+  form.append("file", file);
+  return request<ExtractedRecipe>(`${API}/extract/import-json`, {
+    method: "POST",
+    body: form,
+  });
 }
 
 export async function extractFromFile(
@@ -125,4 +138,16 @@ export async function deleteImage(
 
 export function getExportUrl(): string {
   return `${API}/export`;
+}
+
+export async function importData(
+  file: File,
+  mode: "merge" | "overwrite" = "merge"
+): Promise<{ status: string; stats: Record<string, { inserted: number; updated: number; skipped: number }> }> {
+  const form = new FormData();
+  form.append("file", file);
+  return request(`${API}/import?mode=${mode}`, {
+    method: "POST",
+    body: form,
+  });
 }

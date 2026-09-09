@@ -9,12 +9,22 @@ import {
   ChefHat,
   Flame,
   ShoppingCart,
+  FileDown,
+  Calculator,
+  Sparkles,
+  Loader2,
+  X,
 } from "lucide-react";
+import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import toast from "react-hot-toast";
 import { fetchRecipe, deleteRecipe } from "../api/recipes";
-import { fetchShoppingLists, createShoppingList, addRecipesToList } from "../api/shopping";
+import { addRecipesToList } from "../api/shopping";
+import { estimateCalories, type CaloriesResult } from "../api/calories";
 import type { Recipe } from "../types/recipe";
+import type { ShoppingList } from "../types/shopping";
 import ImageGallery from "../components/ImageGallery";
+import ListPicker from "../components/ListPicker";
 
 export default function RecipePage() {
   const { slug } = useParams<{ slug: string }>();
@@ -22,6 +32,9 @@ export default function RecipePage() {
   const [recipe, setRecipe] = useState<Recipe | null>(null);
   const [loading, setLoading] = useState(true);
   const [checkedSteps, setCheckedSteps] = useState<Set<number>>(new Set());
+  const [showListPicker, setShowListPicker] = useState(false);
+  const [caloriesResult, setCaloriesResult] = useState<CaloriesResult | null>(null);
+  const [caloriesLoading, setCaloriesLoading] = useState(false);
 
   useEffect(() => {
     if (!slug) return;
@@ -31,14 +44,10 @@ export default function RecipePage() {
       .finally(() => setLoading(false));
   }, [slug]);
 
-  const handleAddToList = async () => {
+  const handleAddToList = async (list: ShoppingList) => {
     if (!slug) return;
+    setShowListPicker(false);
     try {
-      let lists = await fetchShoppingLists();
-      let list = lists[0];
-      if (!list) {
-        list = await createShoppingList("Liste de courses");
-      }
       await addRecipesToList(list._id, [slug]);
       toast.success(`Ingrédients ajoutés à "${list.name}"`);
     } catch {
@@ -85,8 +94,16 @@ export default function RecipePage() {
           Retour
         </Link>
         <div className="flex items-center gap-2">
+          <a
+            href={`/api/recipes/${recipe.slug}/pdf`}
+            download
+            className="flex items-center gap-1 text-sm text-stone-500 hover:text-cuisine-600 border border-stone-300 rounded-lg px-3 py-1.5"
+          >
+            <FileDown className="w-3.5 h-3.5" />
+            PDF
+          </a>
           <button
-            onClick={handleAddToList}
+            onClick={() => setShowListPicker(true)}
             className="flex items-center gap-1 text-sm text-stone-500 hover:text-green-600 border border-stone-300 rounded-lg px-3 py-1.5"
           >
             <ShoppingCart className="w-3.5 h-3.5" />
@@ -136,12 +153,128 @@ export default function RecipePage() {
           </span>
         )}
         {recipe.calories_per_serving && (
-          <span className="flex items-center gap-1.5">
+          <span className="flex items-center gap-1.5 relative group cursor-help">
             <Flame className="w-5 h-5 text-orange-400" />
             {recipe.calories_per_serving} kcal/pers.
+            {recipe.calories_details && (
+              <span className="text-xs text-stone-400 ml-0.5">
+                ({recipe.calories_details.source})
+              </span>
+            )}
+            {recipe.calories_details && recipe.calories_details.details.length > 0 && (
+              <div className="absolute left-0 top-full mt-2 w-72 bg-white border border-stone-200 rounded-xl shadow-lg p-3 z-40 hidden group-hover:block">
+                <p className="text-xs font-semibold text-stone-600 mb-2">
+                  Detail estimation ({recipe.calories_details.source})
+                </p>
+                <ul className="space-y-0.5">
+                  {recipe.calories_details.details.map((d, i) => (
+                    <li key={i} className="text-xs text-stone-500 flex justify-between">
+                      <span className="truncate mr-2">{d.ingredient}</span>
+                      <span className="text-stone-400 shrink-0">{d.kcal != null ? `${d.kcal} kcal` : "?"}</span>
+                    </li>
+                  ))}
+                </ul>
+                {recipe.calories_details.total_kcal && (
+                  <p className="text-xs font-medium text-stone-700 mt-2 pt-2 border-t border-stone-100 flex justify-between">
+                    <span>Total ({recipe.calories_details.portions} portions)</span>
+                    <span>{recipe.calories_details.total_kcal} kcal</span>
+                  </p>
+                )}
+                {recipe.calories_details.not_found.length > 0 && (
+                  <p className="text-[10px] text-orange-500 mt-1">
+                    Non trouves : {recipe.calories_details.not_found.join(", ")}
+                  </p>
+                )}
+              </div>
+            )}
+          </span>
+        )}
+        {!recipe.calories_per_serving && !caloriesLoading && !caloriesResult && (
+          <div className="flex items-center gap-1">
+            <button
+              onClick={async () => {
+                setCaloriesLoading(true);
+                try {
+                  const result = await estimateCalories(recipe.slug, false);
+                  setCaloriesResult(result);
+                  if (result.calories_per_serving) {
+                    setRecipe({ ...recipe, calories_per_serving: result.calories_per_serving });
+                  }
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Erreur");
+                } finally {
+                  setCaloriesLoading(false);
+                }
+              }}
+              className="flex items-center gap-1 text-sm text-cuisine-600 hover:text-cuisine-700 border border-cuisine-200 bg-cuisine-50 rounded-lg px-2.5 py-1 font-medium transition-colors"
+              title="Estimation gratuite via Open Food Facts"
+            >
+              <Calculator className="w-3.5 h-3.5" />
+              Calories (gratuit)
+            </button>
+            <button
+              onClick={async () => {
+                setCaloriesLoading(true);
+                try {
+                  const result = await estimateCalories(recipe.slug, true);
+                  setCaloriesResult(result);
+                  if (result.calories_per_serving) {
+                    setRecipe({ ...recipe, calories_per_serving: result.calories_per_serving });
+                  }
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Erreur");
+                } finally {
+                  setCaloriesLoading(false);
+                }
+              }}
+              className="flex items-center gap-1 text-sm text-stone-500 hover:text-cuisine-600 border border-stone-200 rounded-lg px-2.5 py-1 font-medium transition-colors"
+              title="Estimation via Claude AI (~0.01$)"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              IA (~0.01$)
+            </button>
+          </div>
+        )}
+        {caloriesLoading && (
+          <span className="flex items-center gap-1.5 text-sm text-cuisine-500">
+            <Loader2 className="w-4 h-4 animate-spin" />
+            Calcul en cours...
           </span>
         )}
       </div>
+
+      {caloriesResult && (
+        <div className="bg-orange-50 rounded-xl p-4 mb-6 relative">
+          <button
+            onClick={() => setCaloriesResult(null)}
+            className="absolute top-2 right-2 text-stone-400 hover:text-stone-600"
+          >
+            <X className="w-4 h-4" />
+          </button>
+          <h3 className="text-sm font-semibold text-orange-700 mb-2 flex items-center gap-1.5">
+            <Flame className="w-4 h-4" />
+            Estimation : {caloriesResult.calories_per_serving ?? "?"} kcal/portion
+            <span className="text-xs font-normal text-orange-500">
+              ({caloriesResult.source})
+            </span>
+          </h3>
+          {caloriesResult.details.length > 0 && (
+            <ul className="space-y-0.5 mb-2">
+              {caloriesResult.details.map((d, i) => (
+                <li key={i} className="text-xs text-stone-600 flex items-center justify-between">
+                  <span>{d.ingredient}{d.matched && d.matched !== d.ingredient ? ` → ${d.matched}` : ""}</span>
+                  <span className="text-stone-400">{d.kcal != null ? `${d.kcal} kcal` : "?"}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {caloriesResult.not_found.length > 0 && (
+            <p className="text-xs text-orange-600">
+              Non trouvés : {caloriesResult.not_found.join(", ")}
+            </p>
+          )}
+        </div>
+      )}
 
       {recipe.tags.length > 0 && (
         <div className="flex flex-wrap gap-1.5 mb-8">
@@ -231,9 +364,9 @@ export default function RecipePage() {
           <h2 className="text-sm font-semibold text-cuisine-700 mb-2">
             Notes personnelles
           </h2>
-          <p className="text-stone-700 text-sm whitespace-pre-wrap">
-            {recipe.notes}
-          </p>
+          <div className="prose prose-stone prose-sm max-w-none prose-p:my-2 prose-ul:my-2 prose-ol:my-2 prose-li:my-0 prose-table:text-xs prose-th:bg-stone-200 prose-th:p-2 prose-td:p-2 prose-td:border prose-td:border-stone-300 prose-th:border prose-th:border-stone-300 prose-h2:mt-4 prose-h2:mb-2 prose-h2:text-base prose-h3:mt-3 prose-h3:mb-1 prose-h3:text-sm">
+            <Markdown remarkPlugins={[remarkGfm]}>{recipe.notes}</Markdown>
+          </div>
         </div>
       )}
 
@@ -249,6 +382,13 @@ export default function RecipePage() {
             {recipe.source.url}
           </a>
         </p>
+      )}
+
+      {showListPicker && (
+        <ListPicker
+          onSelect={handleAddToList}
+          onClose={() => setShowListPicker(false)}
+        />
       )}
     </div>
   );

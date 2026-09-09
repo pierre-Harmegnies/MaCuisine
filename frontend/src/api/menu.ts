@@ -27,7 +27,7 @@ export async function createMenu(name: string): Promise<WeeklyMenu> {
 
 export async function updateMenu(
   id: string,
-  data: { name?: string; slots?: Record<string, Record<string, MenuSlot>>; collations?: Record<string, string> }
+  data: { name?: string; slots?: Record<string, Record<string, MenuSlot>>; collations?: Record<string, string>; notes?: Record<string, string> }
 ): Promise<WeeklyMenu> {
   return request<WeeklyMenu>(`${API}/${id}`, {
     method: "PUT",

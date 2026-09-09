@@ -6,6 +6,8 @@ const CATEGORY_COLORS: Record<string, string> = {
   "Entrée froide": "bg-sky-50 text-sky-700",
   "Entrée chaude": "bg-amber-50 text-amber-700",
   Plat: "bg-rose-50 text-rose-700",
+  Accompagnement: "bg-teal-50 text-teal-700",
+  Salade: "bg-emerald-50 text-emerald-700",
   Dessert: "bg-violet-50 text-violet-700",
 };
 

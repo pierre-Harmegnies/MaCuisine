@@ -8,6 +8,8 @@ import {
   Flame,
   UtensilsCrossed,
   CakeSlice,
+  Salad,
+  SoupIcon,
   ArrowRight,
 } from "lucide-react";
 import RecipeCard from "../components/RecipeCard";
@@ -19,6 +21,8 @@ const CATEGORY_ICONS: Record<string, typeof Snowflake> = {
   "Entrée froide": Snowflake,
   "Entrée chaude": Flame,
   Plat: UtensilsCrossed,
+  Accompagnement: SoupIcon,
+  Salade: Salad,
   Dessert: CakeSlice,
 };
 
@@ -26,6 +30,8 @@ const CATEGORY_GRADIENTS: Record<string, string> = {
   "Entrée froide": "from-sky-400 to-sky-500",
   "Entrée chaude": "from-amber-400 to-amber-500",
   Plat: "from-rose-400 to-rose-500",
+  Accompagnement: "from-teal-400 to-teal-500",
+  Salade: "from-emerald-400 to-emerald-500",
   Dessert: "from-violet-400 to-violet-500",
 };
 
@@ -33,6 +39,8 @@ const CATEGORY_BG: Record<string, string> = {
   "Entrée froide": "bg-sky-50 hover:bg-sky-100 border-sky-200/60",
   "Entrée chaude": "bg-amber-50 hover:bg-amber-100 border-amber-200/60",
   Plat: "bg-rose-50 hover:bg-rose-100 border-rose-200/60",
+  Accompagnement: "bg-teal-50 hover:bg-teal-100 border-teal-200/60",
+  Salade: "bg-emerald-50 hover:bg-emerald-100 border-emerald-200/60",
   Dessert: "bg-violet-50 hover:bg-violet-100 border-violet-200/60",
 };
 
@@ -84,7 +92,7 @@ export default function HomePage() {
             </h1>
             <p className="text-stone-500 text-lg mb-6">
               {totalRecipes > 0
-                ? `${totalRecipes} recette${totalRecipes > 1 ? "s" : ""} dans ta collection`
+                ? `${totalRecipes} recette${totalRecipes > 1 ? "s" : ""} dans la collection`
                 : "Commence par ajouter ta première recette"
               }
             </p>

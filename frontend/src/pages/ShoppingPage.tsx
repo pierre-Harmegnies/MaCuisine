@@ -9,6 +9,9 @@ import {
   Pencil,
   Settings,
   AlertTriangle,
+  ArrowRightLeft,
+  Loader2,
+  RefreshCw,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import {
@@ -18,7 +21,17 @@ import {
   deleteShoppingList,
 } from "../api/shopping";
 import { checkStock, type StockMatch } from "../api/stock";
+import { fetchBringLists, pushToBring } from "../api/bring";
 import type { ShoppingItem, ShoppingList } from "../types/shopping";
+
+function BringIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 100 100" fill="currentColor" className={className}>
+      <circle cx="50" cy="50" r="50" fill="#FFCC00" />
+      <text x="50" y="66" fontSize="52" fontWeight="bold" textAnchor="middle" fill="#1A1A1A">B!</text>
+    </svg>
+  );
+}
 
 function WhatsAppIcon({ className }: { className?: string }) {
   return (
@@ -42,6 +55,14 @@ export default function ShoppingPage() {
   );
   const [showSettings, setShowSettings] = useState(false);
   const [stockAlerts, setStockAlerts] = useState<Record<string, StockMatch[]>>({});
+  const [movingIndex, setMovingIndex] = useState<number | null>(null);
+
+  // Bring!
+  const [bringEmail, setBringEmail] = useState(() => localStorage.getItem("bring_email") ?? "");
+  const [bringPassword, setBringPassword] = useState(() => localStorage.getItem("bring_password") ?? "");
+  const [bringListUuid, setBringListUuid] = useState(() => localStorage.getItem("bring_list_uuid") ?? "");
+  const [bringListName, setBringListName] = useState(() => localStorage.getItem("bring_list_name") ?? "");
+  const [bringLoading, setBringLoading] = useState(false);
 
   const refreshStockAlerts = async (items: ShoppingItem[]) => {
     const unchecked = items.filter((i) => !i.checked);
@@ -82,7 +103,7 @@ export default function ShoppingPage() {
 
   useEffect(() => {
     if (activeList) refreshStockAlerts(activeList.items);
-  }, [activeList?._id, activeList?.items.length]);
+  }, [activeList?._id, activeList?.items.map((i) => i.name).join(",")]);
 
   const handleCreate = async () => {
     const name = prompt("Nom de la liste :", "Liste de courses");
@@ -101,9 +122,10 @@ export default function ShoppingPage() {
     if (!confirm("Supprimer cette liste ?")) return;
     try {
       await deleteShoppingList(id);
-      setLists((prev) => prev.filter((l) => l._id !== id));
+      const remaining = lists.filter((l) => l._id !== id);
+      setLists(remaining);
       if (activeList?._id === id) {
-        setActiveList(null);
+        setActiveList(remaining.length > 0 ? remaining[0] : null);
       }
       toast.success("Liste supprimée");
     } catch {
@@ -133,6 +155,31 @@ export default function ShoppingPage() {
     if (!activeList) return;
     const items = activeList.items.filter((_, i) => i !== index);
     saveItems(items);
+  };
+
+  const moveItemToList = async (targetList: { _id: string; name: string; items: ShoppingItem[] }) => {
+    if (!activeList || movingIndex === null) return;
+    const item = activeList.items[movingIndex];
+    const itemName = item.name;
+    const targetName = targetList.name;
+
+    try {
+      const targetItems = [...targetList.items, item];
+      await updateShoppingList(targetList._id, { items: targetItems });
+
+      const sourceItems = activeList.items.filter((_, i) => i !== movingIndex);
+      const updatedSource = await updateShoppingList(activeList._id, { items: sourceItems });
+
+      const allLists = await fetchShoppingLists();
+      setLists(allLists);
+      setActiveList(allLists.find((l) => l._id === activeList._id) ?? null);
+
+      setMovingIndex(null);
+      toast.success(`"${itemName}" déplacé vers "${targetName}"`);
+    } catch {
+      toast.error("Erreur lors du déplacement");
+      setMovingIndex(null);
+    }
   };
 
   const addItem = () => {
@@ -197,9 +244,9 @@ export default function ShoppingPage() {
       if (i.unit) line += ` ${i.unit}`;
       if (line) line += " ";
       line += i.name;
-      return `- ${line.trim()}`;
+      return `• ${line.trim()}`;
     });
-    return `*${activeList.name}*\n\n${lines.join("\n")}`;
+    return `${activeList.name}\n\n${lines.join("\n")}`;
   };
 
   const copyToClipboard = async () => {
@@ -223,6 +270,67 @@ export default function ShoppingPage() {
     const text = formatListText();
     const url = `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(text)}`;
     window.open(url, "_blank");
+  };
+
+  const saveBringCredentials = (email: string, password: string) => {
+    setBringEmail(email);
+    setBringPassword(password);
+    localStorage.setItem("bring_email", email);
+    localStorage.setItem("bring_password", password);
+  };
+
+  const saveBringList = (uuid: string, name: string) => {
+    setBringListUuid(uuid);
+    setBringListName(name);
+    localStorage.setItem("bring_list_uuid", uuid);
+    localStorage.setItem("bring_list_name", name);
+  };
+
+  const loadBringLists = async () => {
+    if (!bringEmail || !bringPassword) {
+      toast.error("Entre ton email et mot de passe Bring! d'abord");
+      return;
+    }
+    setBringLoading(true);
+    try {
+      const lists = await fetchBringLists(bringEmail, bringPassword);
+      if (lists.length > 0) {
+        saveBringList(lists[0].listUuid, lists[0].name);
+        toast.success("Bring! connecté !");
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erreur Bring!");
+    } finally {
+      setBringLoading(false);
+    }
+  };
+
+  const shareBring = async () => {
+    if (!bringEmail || !bringPassword) {
+      setShowSettings(true);
+      toast.error("Configure tes identifiants Bring! d'abord");
+      return;
+    }
+    if (!bringListUuid) {
+      setShowSettings(true);
+      toast.error("Sélectionne une liste Bring! dans les paramètres");
+      return;
+    }
+    if (!activeList) return;
+    const unchecked = activeList.items.filter((i) => !i.checked);
+    if (unchecked.length === 0) {
+      toast.error("Aucun article à envoyer");
+      return;
+    }
+    setBringLoading(true);
+    try {
+      const count = await pushToBring(bringEmail, bringPassword, bringListUuid, unchecked);
+      toast.success(`${count} article(s) envoyé(s) vers Bring! "${bringListName}"`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erreur Bring!");
+    } finally {
+      setBringLoading(false);
+    }
   };
 
   if (loading) {
@@ -260,28 +368,61 @@ export default function ShoppingPage() {
       </div>
 
       {showSettings && (
-        <div className="bg-white rounded-xl border border-stone-200 p-5 mb-6">
-          <h3 className="text-sm font-semibold text-stone-700 mb-3">Paramètres WhatsApp</h3>
-          <div className="flex items-center gap-3">
-            <WhatsAppIcon className="w-5 h-5 text-green-600 shrink-0" />
-            <div className="flex-1">
+        <div className="bg-white rounded-xl border border-stone-200 p-5 mb-6 space-y-5">
+          {/* WhatsApp */}
+          <div>
+            <h3 className="text-sm font-semibold text-stone-700 mb-3 flex items-center gap-2">
+              <WhatsAppIcon className="w-4 h-4 text-green-600" />
+              WhatsApp
+            </h3>
+            <input
+              type="tel"
+              value={whatsappNumber}
+              onChange={(e) => saveWhatsappNumber(e.target.value)}
+              placeholder="32470123456 (format international sans +)"
+              className="w-full border border-stone-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-400"
+            />
+            <p className="text-xs text-stone-400 mt-1">
+              Format international sans le + (ex: 32470123456 pour la Belgique)
+            </p>
+          </div>
+
+          {/* Bring! */}
+          <div className="border-t border-stone-100 pt-4">
+            <h3 className="text-sm font-semibold text-stone-700 mb-3 flex items-center gap-2">
+              <BringIcon className="w-4 h-4" />
+              Bring! Shopping List
+            </h3>
+            <div className="space-y-2">
               <input
-                type="tel"
-                value={whatsappNumber}
-                onChange={(e) => saveWhatsappNumber(e.target.value)}
-                placeholder="32470123456 (format international sans +)"
-                className="w-full border border-stone-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-400"
+                type="email"
+                value={bringEmail}
+                onChange={(e) => saveBringCredentials(e.target.value, bringPassword)}
+                placeholder="Email Bring!"
+                className="w-full border border-stone-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400"
               />
-              <p className="text-xs text-stone-400 mt-1">
-                Ton numéro au format international sans le +  (ex: 32470123456 pour la Belgique)
-              </p>
+              <input
+                type="password"
+                value={bringPassword}
+                onChange={(e) => saveBringCredentials(bringEmail, e.target.value)}
+                placeholder="Mot de passe Bring!"
+                className="w-full border border-stone-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400"
+              />
+              <button
+                onClick={loadBringLists}
+                disabled={bringLoading || !bringEmail || !bringPassword}
+                className="flex items-center gap-1.5 text-sm bg-yellow-400 hover:bg-yellow-500 disabled:bg-stone-200 text-stone-900 px-3 py-1.5 rounded-lg font-medium transition-colors"
+              >
+                {bringLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+                Connecter
+              </button>
+              {bringListName && (
+                <p className="text-xs text-yellow-700 bg-yellow-50 border border-yellow-200 rounded-lg px-3 py-2">
+                  ✓ Connecté — liste : <strong>{bringListName}</strong>
+                </p>
+              )}
             </div>
           </div>
-          {whatsappNumber && (
-            <p className="text-xs text-green-600 mt-2">
-              Les listes seront envoyées au {whatsappNumber}
-            </p>
-          )}
         </div>
       )}
 
@@ -343,6 +484,17 @@ export default function ShoppingPage() {
                     title="Envoyer par WhatsApp"
                   >
                     <WhatsAppIcon className="w-4 h-4" />
+                  </button>
+                  <button
+                    onClick={shareBring}
+                    disabled={bringLoading}
+                    className="p-2 hover:bg-yellow-50 rounded-lg transition-colors disabled:opacity-50"
+                    title="Envoyer vers Bring!"
+                  >
+                    {bringLoading
+                      ? <Loader2 className="w-4 h-4 animate-spin text-yellow-500" />
+                      : <BringIcon className="w-4 h-4" />
+                    }
                   </button>
                   <button
                     onClick={() => handleDelete(activeList._id)}
@@ -428,25 +580,37 @@ export default function ShoppingPage() {
                           {(() => {
                             const alerts = stockAlerts[item.name.toLowerCase()];
                             if (!alerts || alerts.length === 0 || item.checked) return null;
-                            const a = alerts[0];
-                            const where = [a.location_name, a.sub_location].filter(Boolean).join(" > ");
-                            return (
-                              <span className="flex items-center gap-1 text-xs text-amber-600 mt-0.5" title={`Trouvé en stock : ${a.stock_name} dans ${where}`}>
-                                <AlertTriangle className="w-3 h-3" />
-                                En stock ({where}{a.quantity ? ` · ${a.quantity}${a.unit ? ` ${a.unit}` : ""}` : ""})
-                              </span>
-                            );
+                            return alerts.map((a, idx) => {
+                              const where = [a.location_name, a.sub_location].filter(Boolean).join(" > ");
+                              return (
+                                <span key={idx} className="flex items-center gap-1 text-xs text-amber-600 mt-0.5">
+                                  <AlertTriangle className="w-3 h-3 shrink-0" />
+                                  {a.stock_name} en stock ({where}{a.quantity ? ` · ${a.quantity}${a.unit ? ` ${a.unit}` : ""}` : ""})
+                                </span>
+                              );
+                            });
                           })()}
                         </div>
                         <button
                           onClick={() => startEdit(i)}
                           className="text-stone-300 hover:text-cuisine-500 p-1 opacity-0 group-hover:opacity-100 transition-opacity"
+                          title="Modifier"
                         >
                           <Pencil className="w-3.5 h-3.5" />
                         </button>
+                        {lists.length > 1 && (
+                          <button
+                            onClick={() => setMovingIndex(i)}
+                            className="text-stone-300 hover:text-blue-500 p-1 opacity-0 group-hover:opacity-100 transition-opacity"
+                            title="Déplacer vers une autre liste"
+                          >
+                            <ArrowRightLeft className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                         <button
                           onClick={() => removeItem(i)}
                           className="text-stone-300 hover:text-red-500 p-1 opacity-0 group-hover:opacity-100 transition-opacity"
+                          title="Supprimer"
                         >
                           <X className="w-3.5 h-3.5" />
                         </button>
@@ -491,6 +655,38 @@ export default function ShoppingPage() {
               </div>
             </div>
           )}
+        </div>
+      )}
+      {movingIndex !== null && activeList && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onClick={() => setMovingIndex(null)}>
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm" onClick={(e) => e.stopPropagation()}>
+            <div className="px-5 py-4 border-b border-stone-100 flex items-center justify-between">
+              <div>
+                <h3 className="font-semibold text-stone-800">Déplacer vers</h3>
+                <p className="text-xs text-stone-400 mt-0.5">
+                  {activeList.items[movingIndex]?.name}
+                </p>
+              </div>
+              <button onClick={() => setMovingIndex(null)} className="text-stone-400 hover:text-stone-600">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <ul className="divide-y divide-stone-50">
+              {lists.filter((l) => l._id !== activeList._id).map((list) => (
+                <li key={list._id}>
+                  <button
+                    onClick={() => moveItemToList(list)}
+                    className="w-full text-left px-5 py-3 hover:bg-cuisine-50 transition-colors"
+                  >
+                    <span className="text-sm font-medium text-stone-800">{list.name}</span>
+                    <span className="text-xs text-stone-400 ml-2">
+                      ({list.items.length} article{list.items.length !== 1 ? "s" : ""})
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
         </div>
       )}
     </div>

@@ -4,7 +4,7 @@ export interface StockItem {
   unit: string | null;
   date_added: string | null;
   expiry_date: string | null;
-  priority: boolean;
+  priority: number;
   location: string | null;
   notes: string | null;
 }

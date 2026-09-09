@@ -31,7 +31,7 @@ export default function StockPage() {
   const [newLocation, setNewLocation] = useState("");
 
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
-  const [editItem, setEditItem] = useState({ name: "", qty: "", unit: "", expiry: "", location: "", notes: "", priority: false });
+  const [editItem, setEditItem] = useState({ name: "", qty: "", unit: "", dateAdded: "", expiry: "", location: "", notes: "", priority: 0 });
 
   const activeLocation = locations.find((l) => l._id === activeId) ?? null;
 
@@ -88,8 +88,21 @@ export default function StockPage() {
   const togglePriority = (index: number) => {
     if (!activeLocation) return;
     const items = [...activeLocation.items];
-    items[index] = { ...items[index], priority: !items[index].priority };
+    const current = items[index].priority ?? 0;
+    items[index] = { ...items[index], priority: (current + 1) % 3 };
     saveItems(items);
+  };
+
+  const priorityColor = (p: number) => {
+    if (p === 2) return "text-red-500 fill-red-500";
+    if (p === 1) return "text-amber-500 fill-amber-500";
+    return "text-green-400 fill-green-400";
+  };
+
+  const priorityLabel = (p: number) => {
+    if (p === 2) return "À faire partir";
+    if (p === 1) return "Attention";
+    return "OK";
   };
 
   const addItem = () => {
@@ -100,7 +113,7 @@ export default function StockPage() {
       unit: newUnit.trim() || null,
       date_added: null,
       expiry_date: newExpiry || null,
-      priority: false,
+      priority: 0,
       location: newLocation.trim() || null,
       notes: null,
     };
@@ -125,6 +138,7 @@ export default function StockPage() {
       name: item.name,
       qty: item.quantity != null ? String(item.quantity) : "",
       unit: item.unit ?? "",
+      dateAdded: item.date_added ?? "",
       expiry: item.expiry_date ?? "",
       location: item.location ?? "",
       notes: item.notes ?? "",
@@ -140,6 +154,7 @@ export default function StockPage() {
       name: editItem.name.trim(),
       quantity: editItem.qty ? parseFloat(editItem.qty.replace(",", ".")) : null,
       unit: editItem.unit.trim() || null,
+      date_added: editItem.dateAdded || null,
       expiry_date: editItem.expiry || null,
       priority: editItem.priority,
       location: editItem.location.trim() || null,
@@ -198,7 +213,8 @@ export default function StockPage() {
             {locations.map((loc) => {
               const expiredCount = loc.items.filter((i) => isExpired(i.expiry_date)).length;
               const expiringCount = loc.items.filter((i) => isExpiringSoon(i.expiry_date)).length;
-              const priorityCount = loc.items.filter((i) => i.priority).length;
+              const urgentCount = loc.items.filter((i) => (i.priority ?? 0) === 2).length;
+              const warningCount = loc.items.filter((i) => (i.priority ?? 0) === 1).length;
               return (
                 <button
                   key={loc._id}
@@ -219,7 +235,10 @@ export default function StockPage() {
                   {expiringCount > 0 && expiredCount === 0 && (
                     <span className="w-2 h-2 bg-amber-500 rounded-full" />
                   )}
-                  {priorityCount > 0 && expiredCount === 0 && expiringCount === 0 && (
+                  {urgentCount > 0 && (
+                    <Star className="w-3 h-3 text-red-500 fill-red-500" />
+                  )}
+                  {warningCount > 0 && urgentCount === 0 && expiredCount === 0 && (
                     <Star className="w-3 h-3 text-amber-500 fill-amber-500" />
                   )}
                 </button>
@@ -234,9 +253,14 @@ export default function StockPage() {
                   <h2 className="font-semibold text-stone-800">{activeLocation.name}</h2>
                   <p className="text-xs text-stone-400">
                     {activeLocation.items.length} article{activeLocation.items.length !== 1 ? "s" : ""}
-                    {activeLocation.items.filter((i) => i.priority).length > 0 && (
+                    {activeLocation.items.filter((i) => (i.priority ?? 0) === 2).length > 0 && (
+                      <span className="text-red-500 ml-1">
+                        · {activeLocation.items.filter((i) => (i.priority ?? 0) === 2).length} à faire partir
+                      </span>
+                    )}
+                    {activeLocation.items.filter((i) => (i.priority ?? 0) === 1).length > 0 && (
                       <span className="text-amber-500 ml-1">
-                        · {activeLocation.items.filter((i) => i.priority).length} à utiliser en priorité
+                        · {activeLocation.items.filter((i) => (i.priority ?? 0) === 1).length} attention
                       </span>
                     )}
                   </p>
@@ -267,11 +291,7 @@ export default function StockPage() {
                   <tbody className="divide-y divide-stone-50">
                     {[...activeLocation.items]
                       .map((item, originalIndex) => ({ item, originalIndex }))
-                      .sort((a, b) => {
-                        if (a.item.priority && !b.item.priority) return -1;
-                        if (!a.item.priority && b.item.priority) return 1;
-                        return 0;
-                      })
+                      .sort((a, b) => (b.item.priority ?? 0) - (a.item.priority ?? 0))
                       .map(({ item, originalIndex: i }) => {
                       const expired = isExpired(item.expiry_date);
                       const expiring = isExpiringSoon(item.expiry_date);
@@ -280,8 +300,11 @@ export default function StockPage() {
                         return (
                           <tr key={i} className="bg-cuisine-50/30">
                             <td className="px-2 py-2 text-center">
-                              <button onClick={() => setEditItem({ ...editItem, priority: !editItem.priority })}>
-                                <Star className={`w-4 h-4 ${editItem.priority ? "text-amber-500 fill-amber-500" : "text-stone-300"}`} />
+                              <button
+                                onClick={() => setEditItem({ ...editItem, priority: ((editItem.priority ?? 0) + 1) % 3 })}
+                                title={priorityLabel(editItem.priority ?? 0)}
+                              >
+                                <Star className={`w-4 h-4 ${priorityColor(editItem.priority ?? 0)}`} />
                               </button>
                             </td>
                             <td className="px-3 py-2">
@@ -316,8 +339,13 @@ export default function StockPage() {
                                 className="w-full border border-cuisine-300 rounded px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-cuisine-400"
                               />
                             </td>
-                            <td className="px-3 py-2 text-xs text-stone-400">
-                              {formatDate(item.date_added)}
+                            <td className="px-3 py-2">
+                              <input
+                                type="date"
+                                value={editItem.dateAdded}
+                                onChange={(e) => setEditItem({ ...editItem, dateAdded: e.target.value })}
+                                className="w-full border border-cuisine-300 rounded px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-cuisine-400"
+                              />
                             </td>
                             <td className="px-3 py-2">
                               <input
@@ -342,10 +370,10 @@ export default function StockPage() {
                       }
 
                       return (
-                        <tr key={i} className={`group hover:bg-stone-50/50 transition-colors ${item.priority ? "bg-amber-50/30" : ""}`}>
+                        <tr key={i} className={`group hover:bg-stone-50/50 transition-colors ${(item.priority ?? 0) === 2 ? "bg-red-50/30" : (item.priority ?? 0) === 1 ? "bg-amber-50/30" : ""}`}>
                           <td className="px-2 py-2.5 text-center">
-                            <button onClick={() => togglePriority(i)} title={item.priority ? "Retirer la priorité" : "Marquer prioritaire"}>
-                              <Star className={`w-4 h-4 transition-colors ${item.priority ? "text-amber-500 fill-amber-500" : "text-stone-200 hover:text-amber-400"}`} />
+                            <button onClick={() => togglePriority(i)} title={priorityLabel(item.priority ?? 0)}>
+                              <Star className={`w-4 h-4 transition-colors ${priorityColor(item.priority ?? 0)}`} />
                             </button>
                           </td>
                           <td className="px-3 py-2.5">

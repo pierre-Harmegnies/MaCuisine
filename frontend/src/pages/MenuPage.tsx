@@ -8,6 +8,7 @@ import {
   CalendarDays,
   Search,
   FileDown,
+  Check,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import {
@@ -18,7 +19,7 @@ import {
   generateShoppingFromMenu,
 } from "../api/menu";
 import { fetchRecipes } from "../api/recipes";
-import type { WeeklyMenu, MenuSlot } from "../types/menu";
+import type { WeeklyMenu, MenuItem } from "../types/menu";
 import type { Recipe } from "../types/recipe";
 import { DAYS, MEALS } from "../types/menu";
 
@@ -31,7 +32,7 @@ export default function MenuPage() {
   const [pickerQuery, setPickerQuery] = useState("");
   const [pickerResults, setPickerResults] = useState<Recipe[]>([]);
   const [pickerLoading, setPickerLoading] = useState(false);
-  const [editing, setEditing] = useState<{ day: string; meal: string; text: string } | null>(null);
+  const [editing, setEditing] = useState<{ day: string; meal: string; index: number; text: string } | null>(null);
   const [customInput, setCustomInput] = useState("");
 
   useEffect(() => {
@@ -73,9 +74,8 @@ export default function MenuPage() {
     if (!confirm("Supprimer ce menu ?")) return;
     try {
       await deleteMenu(id);
-      const remaining = (lists: WeeklyMenu[]) => lists.filter((m) => m._id !== id);
       setMenus((prev) => {
-        const next = remaining(prev);
+        const next = prev.filter((m) => m._id !== id);
         if (activeMenu?._id === id) {
           setActiveMenu(next.length > 0 ? next[0] : null);
         }
@@ -87,11 +87,16 @@ export default function MenuPage() {
     }
   };
 
-  const setSlot = async (day: string, meal: string, slot: MenuSlot) => {
+  const getItems = (day: string, meal: string): MenuItem[] =>
+    activeMenu?.slots?.[day]?.[meal]?.items ?? [];
+
+  const saveSlotItems = async (day: string, meal: string, items: MenuItem[]) => {
     if (!activeMenu) return;
     const newSlots = { ...activeMenu.slots };
     if (!newSlots[day]) newSlots[day] = {};
-    newSlots[day] = { ...newSlots[day], [meal]: slot };
+    newSlots[day] = { ...newSlots[day], [meal]: { items } };
+    // Mise à jour optimiste pour un rendu immédiat (utile dans le picker)
+    setActiveMenu({ ...activeMenu, slots: newSlots });
     try {
       const updated = await updateMenu(activeMenu._id, { slots: newSlots });
       setActiveMenu(updated);
@@ -101,31 +106,49 @@ export default function MenuPage() {
     }
   };
 
-  const assignRecipe = (recipe: Recipe) => {
-    if (!picker) return;
-    setSlot(picker.day, picker.meal, {
-      recipe_slug: recipe.slug,
-      recipe_title: recipe.title,
-      custom_text: null,
-    });
-    setPicker(null);
-    setPickerQuery("");
+  const addItem = (day: string, meal: string, item: MenuItem) => {
+    saveSlotItems(day, meal, [...getItems(day, meal), item]);
   };
 
-  const assignCustom = () => {
-    if (!picker || !customInput.trim()) return;
-    setSlot(picker.day, picker.meal, {
-      recipe_slug: null,
-      recipe_title: null,
-      custom_text: customInput.trim(),
-    });
-    setPicker(null);
+  const removeItem = (day: string, meal: string, index: number) => {
+    saveSlotItems(day, meal, getItems(day, meal).filter((_, i) => i !== index));
+  };
+
+  const updateItemText = (day: string, meal: string, index: number, text: string) => {
+    const items = [...getItems(day, meal)];
+    if (!text.trim()) {
+      saveSlotItems(day, meal, items.filter((_, i) => i !== index));
+    } else {
+      items[index] = { recipe_slug: null, recipe_title: null, custom_text: text.trim() };
+      saveSlotItems(day, meal, items);
+    }
+  };
+
+  const openPicker = (day: string, meal: string) => {
+    setPicker({ day, meal });
     setPickerQuery("");
     setCustomInput("");
   };
 
-  const clearSlot = (day: string, meal: string) => {
-    setSlot(day, meal, { recipe_slug: null, recipe_title: null, custom_text: null });
+  const addRecipe = (recipe: Recipe) => {
+    if (!picker) return;
+    addItem(picker.day, picker.meal, {
+      recipe_slug: recipe.slug,
+      recipe_title: recipe.title,
+      custom_text: null,
+    });
+    toast.success(`${recipe.title} ajouté`);
+    setPickerQuery("");
+  };
+
+  const addCustom = () => {
+    if (!picker || !customInput.trim()) return;
+    addItem(picker.day, picker.meal, {
+      recipe_slug: null,
+      recipe_title: null,
+      custom_text: customInput.trim(),
+    });
+    setCustomInput("");
   };
 
   const updateCollation = async (day: string, text: string) => {
@@ -133,6 +156,18 @@ export default function MenuPage() {
     const collations = { ...(activeMenu.collations ?? {}), [day]: text };
     try {
       const updated = await updateMenu(activeMenu._id, { collations });
+      setActiveMenu(updated);
+      setMenus((prev) => prev.map((m) => (m._id === updated._id ? updated : m)));
+    } catch {
+      toast.error("Erreur de sauvegarde");
+    }
+  };
+
+  const updateNote = async (day: string, text: string) => {
+    if (!activeMenu) return;
+    const notes = { ...(activeMenu.notes ?? {}), [day]: text };
+    try {
+      const updated = await updateMenu(activeMenu._id, { notes });
       setActiveMenu(updated);
       setMenus((prev) => prev.map((m) => (m._id === updated._id ? updated : m)));
     } catch {
@@ -157,6 +192,8 @@ export default function MenuPage() {
       </div>
     );
   }
+
+  const pickerItems = picker ? getItems(picker.day, picker.meal) : [];
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
@@ -245,63 +282,67 @@ export default function MenuPage() {
                     {meal}
                   </td>
                   {DAYS.map((day) => {
-                    const slot = activeMenu.slots?.[day]?.[meal];
-                    const hasContent = slot?.recipe_slug || slot?.custom_text;
+                    const items = getItems(day, meal);
                     return (
                       <td
                         key={`${day}-${meal}`}
-                        className="px-1 py-2 border-b border-stone-100 align-top"
+                        className="px-1 py-2 border-b border-stone-100 align-top min-w-[130px]"
                       >
-                        {hasContent ? (
-                          <div className="group relative bg-white rounded-xl p-3 border border-stone-200 hover:border-cuisine-300 transition-colors min-h-[60px]">
-                            {slot?.recipe_slug ? (
-                              <Link
-                                to={`/recette/${slot.recipe_slug}`}
-                                className="text-sm text-stone-800 hover:text-cuisine-600 font-medium leading-snug block"
+                        {items.length > 0 ? (
+                          <div className="space-y-1.5">
+                            {items.map((item, idx) => (
+                              <div
+                                key={idx}
+                                className="group relative bg-white rounded-lg p-2 pr-6 border border-stone-200 hover:border-cuisine-300 transition-colors"
                               >
-                                {slot.recipe_title}
-                              </Link>
-                            ) : editing?.day === day && editing?.meal === meal ? (
-                              <textarea
-                                autoFocus
-                                value={editing.text}
-                                onChange={(e) => setEditing({ ...editing, text: e.target.value })}
-                                onBlur={() => {
-                                  if (editing.text.trim()) {
-                                    setSlot(day, meal, { recipe_slug: null, recipe_title: null, custom_text: editing.text.trim() });
-                                  } else {
-                                    clearSlot(day, meal);
-                                  }
-                                  setEditing(null);
-                                }}
-                                onKeyDown={(e) => {
-                                  if (e.key === "Escape") setEditing(null);
-                                }}
-                                rows={3}
-                                className="w-full text-sm border border-cuisine-300 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-cuisine-400 resize-none"
-                              />
-                            ) : (
-                              <span
-                                className="text-sm text-stone-500 italic cursor-pointer hover:text-cuisine-600 transition-colors whitespace-pre-line"
-                                onClick={() => setEditing({ day, meal, text: slot?.custom_text ?? "" })}
-                              >
-                                {slot?.custom_text}
-                              </span>
-                            )}
+                                {item.recipe_slug ? (
+                                  <Link
+                                    to={`/recette/${item.recipe_slug}`}
+                                    className="text-sm text-stone-800 hover:text-cuisine-600 font-medium leading-snug block"
+                                  >
+                                    {item.recipe_title}
+                                  </Link>
+                                ) : editing?.day === day && editing?.meal === meal && editing?.index === idx ? (
+                                  <textarea
+                                    autoFocus
+                                    value={editing.text}
+                                    onChange={(e) => setEditing({ ...editing, text: e.target.value })}
+                                    onBlur={() => {
+                                      updateItemText(day, meal, idx, editing.text);
+                                      setEditing(null);
+                                    }}
+                                    onKeyDown={(e) => {
+                                      if (e.key === "Escape") setEditing(null);
+                                    }}
+                                    rows={2}
+                                    className="w-full text-sm border border-cuisine-300 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-cuisine-400 resize-none"
+                                  />
+                                ) : (
+                                  <span
+                                    className="text-sm text-stone-500 italic cursor-pointer hover:text-cuisine-600 transition-colors whitespace-pre-line block"
+                                    onClick={() => setEditing({ day, meal, index: idx, text: item.custom_text ?? "" })}
+                                  >
+                                    {item.custom_text}
+                                  </span>
+                                )}
+                                <button
+                                  onClick={() => removeItem(day, meal, idx)}
+                                  className="absolute top-1 right-1 w-5 h-5 bg-stone-100 hover:bg-red-100 text-stone-400 hover:text-red-500 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                              </div>
+                            ))}
                             <button
-                              onClick={() => clearSlot(day, meal)}
-                              className="absolute top-1.5 right-1.5 w-5 h-5 bg-stone-100 hover:bg-red-100 text-stone-400 hover:text-red-500 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                              onClick={() => openPicker(day, meal)}
+                              className="w-full flex items-center justify-center gap-1 text-xs text-stone-400 hover:text-cuisine-600 border border-dashed border-stone-200 hover:border-cuisine-300 hover:bg-cuisine-50/50 rounded-lg py-1.5 transition-colors"
                             >
-                              <X className="w-3 h-3" />
+                              <Plus className="w-3 h-3" /> ajouter
                             </button>
                           </div>
                         ) : (
                           <button
-                            onClick={() => {
-                              setPicker({ day, meal });
-                              setPickerQuery("");
-                              setCustomInput("");
-                            }}
+                            onClick={() => openPicker(day, meal)}
                             className="w-full min-h-[60px] rounded-xl border-2 border-dashed border-stone-200 hover:border-cuisine-300 hover:bg-cuisine-50/50 transition-colors flex items-center justify-center"
                           >
                             <Plus className="w-4 h-4 text-stone-300" />
@@ -335,6 +376,29 @@ export default function MenuPage() {
                   </td>
                 ))}
               </tr>
+              <tr>
+                <td className="px-3 py-4 text-sm font-semibold text-stone-500 border-b border-stone-100 whitespace-nowrap">
+                  Notes
+                </td>
+                {DAYS.map((day) => (
+                  <td
+                    key={`${day}-note`}
+                    className="px-1 py-2 border-b border-stone-100 align-top"
+                  >
+                    <textarea
+                      value={activeMenu.notes?.[day] ?? ""}
+                      onChange={(e) => {
+                        const newNotes = { ...(activeMenu.notes ?? {}), [day]: e.target.value };
+                        setActiveMenu({ ...activeMenu, notes: newNotes });
+                      }}
+                      onBlur={(e) => updateNote(day, e.target.value)}
+                      placeholder="..."
+                      rows={2}
+                      className="w-full bg-stone-50 rounded-xl border border-stone-200 hover:border-cuisine-300 focus:border-cuisine-400 focus:ring-2 focus:ring-cuisine-400/20 p-3 text-sm text-stone-600 italic resize-none min-h-[60px] transition-colors focus:outline-none placeholder:text-stone-300"
+                    />
+                  </td>
+                ))}
+              </tr>
             </tbody>
           </table>
         </div>
@@ -342,7 +406,7 @@ export default function MenuPage() {
 
       {picker && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onClick={() => setPicker(null)}>
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md max-h-[80vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md max-h-[85vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
             <div className="px-5 py-4 border-b border-stone-100">
               <div className="flex items-center justify-between mb-3">
                 <h3 className="font-semibold text-stone-800">
@@ -352,6 +416,26 @@ export default function MenuPage() {
                   <X className="w-5 h-5" />
                 </button>
               </div>
+
+              {pickerItems.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 mb-3">
+                  {pickerItems.map((item, idx) => (
+                    <span
+                      key={idx}
+                      className="flex items-center gap-1 text-xs bg-cuisine-50 text-cuisine-700 border border-cuisine-200 pl-2 pr-1 py-1 rounded-full"
+                    >
+                      {item.recipe_title ?? item.custom_text}
+                      <button
+                        onClick={() => removeItem(picker.day, picker.meal, idx)}
+                        className="hover:text-red-500"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-400" />
                 <input
@@ -375,13 +459,16 @@ export default function MenuPage() {
                   {pickerResults.map((r) => (
                     <li key={r._id}>
                       <button
-                        onClick={() => assignRecipe(r)}
-                        className="w-full text-left px-5 py-3 hover:bg-cuisine-50 transition-colors"
+                        onClick={() => addRecipe(r)}
+                        className="w-full text-left px-5 py-3 hover:bg-cuisine-50 transition-colors flex items-center justify-between group"
                       >
-                        <span className="text-sm font-medium text-stone-800">{r.title}</span>
-                        {r.category && (
-                          <span className="ml-2 text-xs text-stone-400">{r.category}</span>
-                        )}
+                        <span>
+                          <span className="text-sm font-medium text-stone-800">{r.title}</span>
+                          {r.category && (
+                            <span className="ml-2 text-xs text-stone-400">{r.category}</span>
+                          )}
+                        </span>
+                        <Plus className="w-4 h-4 text-stone-300 group-hover:text-cuisine-500" />
                       </button>
                     </li>
                   ))}
@@ -390,7 +477,7 @@ export default function MenuPage() {
             </div>
 
             <div className="px-5 py-3 border-t border-stone-100">
-              <p className="text-xs text-stone-400 mb-2">Ou saisir un texte libre :</p>
+              <p className="text-xs text-stone-400 mb-2">Ou ajouter un texte libre :</p>
               <div className="flex gap-2">
                 <textarea
                   value={customInput}
@@ -398,21 +485,27 @@ export default function MenuPage() {
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && !e.shiftKey) {
                       e.preventDefault();
-                      assignCustom();
+                      addCustom();
                     }
                   }}
-                  placeholder="Resto, restes, pizza...&#10;(Shift+Entrée pour retour à la ligne)"
+                  placeholder="Salade, accompagnement, restes...&#10;(Shift+Entrée pour retour à la ligne)"
                   rows={2}
                   className="flex-1 border border-stone-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-cuisine-400 resize-none"
                 />
                 <button
-                  onClick={assignCustom}
+                  onClick={addCustom}
                   disabled={!customInput.trim()}
                   className="bg-cuisine-500 hover:bg-cuisine-600 disabled:bg-stone-300 text-white px-3 py-2 rounded-lg text-sm font-medium transition-colors self-end"
                 >
-                  OK
+                  <Plus className="w-4 h-4" />
                 </button>
               </div>
+              <button
+                onClick={() => setPicker(null)}
+                className="w-full mt-3 flex items-center justify-center gap-1.5 bg-stone-100 hover:bg-stone-200 text-stone-700 py-2 rounded-lg text-sm font-medium transition-colors"
+              >
+                <Check className="w-4 h-4" /> Terminé
+              </button>
             </div>
           </div>
         </div>

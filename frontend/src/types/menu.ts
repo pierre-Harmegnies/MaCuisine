@@ -7,10 +7,14 @@ export const MEALS = ["Déjeuner", "Dîner", "Souper"] as const;
 export type Day = (typeof DAYS)[number];
 export type Meal = (typeof MEALS)[number];
 
-export interface MenuSlot {
+export interface MenuItem {
   recipe_slug: string | null;
   recipe_title: string | null;
   custom_text: string | null;
+}
+
+export interface MenuSlot {
+  items: MenuItem[];
 }
 
 export interface WeeklyMenu {
@@ -19,6 +23,7 @@ export interface WeeklyMenu {
   week_start: string | null;
   slots: Record<string, Record<string, MenuSlot>>;
   collations: Record<string, string>;
+  notes: Record<string, string>;
   created_at: string;
   updated_at: string;
 }

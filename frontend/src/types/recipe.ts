@@ -2,6 +2,8 @@ export const CATEGORIES = [
   "Entrée froide",
   "Entrée chaude",
   "Plat",
+  "Accompagnement",
+  "Salade",
   "Dessert",
 ] as const;
 
@@ -34,6 +36,13 @@ export interface Recipe {
   cook_time_minutes: number | null;
   total_time_minutes: number | null;
   calories_per_serving: number | null;
+  calories_details: {
+    total_kcal: number | null;
+    portions: number;
+    details: { ingredient: string; matched?: string; kcal: number | null }[];
+    not_found: string[];
+    source: string;
+  } | null;
   ingredients: Ingredient[];
   steps: Step[];
   tags: string[];

@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { Search } from "lucide-react";
 import RecipeCard from "../components/RecipeCard";
 import TagFilter from "../components/TagFilter";
-import { fetchRecipes, fetchTags } from "../api/recipes";
+import { fetchRecipes, fetchTags, type TagCount } from "../api/recipes";
 import type { Recipe } from "../types/recipe";
 import { CATEGORIES, type Category } from "../types/recipe";
 
@@ -13,7 +13,7 @@ export default function RecipesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [total, setTotal] = useState(0);
-  const [allTags, setAllTags] = useState<string[]>([]);
+  const [allTags, setAllTags] = useState<TagCount[]>([]);
   const [query, setQuery] = useState(searchParams.get("q") ?? "");
   const [selectedCategory, setSelectedCategory] = useState<Category | null>(
     (searchParams.get("categorie") as Category) || null

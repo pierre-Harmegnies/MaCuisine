@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
 import {
   Plus,
   X,
@@ -12,6 +11,7 @@ import {
   ChevronDown,
   ChevronUp,
   BookmarkPlus,
+  Check,
   Loader2,
 } from "lucide-react";
 import toast from "react-hot-toast";
@@ -20,7 +20,6 @@ import { createRecipe } from "../api/recipes";
 import type { Recipe, RecipeFormData } from "../types/recipe";
 
 export default function SuggestPage() {
-  const navigate = useNavigate();
   const [ingredients, setIngredients] = useState<string[]>([]);
   const [inputValue, setInputValue] = useState("");
   const [results, setResults] = useState<Recipe[]>([]);
@@ -28,6 +27,7 @@ export default function SuggestPage() {
   const [mode, setMode] = useState<"local" | "ai" | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
+  const [saved, setSaved] = useState<Set<string>>(new Set());
 
   const addIngredient = () => {
     const val = inputValue.trim();
@@ -81,9 +81,9 @@ export default function SuggestPage() {
         tags: recipe.tags,
         notes: recipe.notes ?? "",
       };
-      const saved = await createRecipe(data);
-      toast.success(`"${saved.title}" ajoutée à ta collection`);
-      navigate(`/recette/${saved.slug}`);
+      const created = await createRecipe(data);
+      toast.success(`"${created.title}" ajoutée à ta collection`);
+      setSaved((prev) => new Set(prev).add(id));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erreur lors de l'ajout");
     } finally {
@@ -243,18 +243,25 @@ export default function SuggestPage() {
                   </div>
                   <div className="flex items-center gap-2 ml-3">
                     {!recipe._id && (
-                      <button
-                        onClick={(e) => { e.stopPropagation(); handleSave(recipe); }}
-                        disabled={saving === id}
-                        className="flex items-center gap-1 text-sm text-cuisine-600 hover:text-cuisine-700 border border-cuisine-200 bg-cuisine-50 rounded-lg px-3 py-1.5 font-medium transition-colors disabled:opacity-50"
-                      >
-                        {saving === id ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <BookmarkPlus className="w-3.5 h-3.5" />
-                        )}
-                        Ajouter
-                      </button>
+                      saved.has(id) ? (
+                        <span className="flex items-center gap-1 text-sm text-green-600 border border-green-200 bg-green-50 rounded-lg px-3 py-1.5 font-medium">
+                          <Check className="w-3.5 h-3.5" />
+                          Ajoutée
+                        </span>
+                      ) : (
+                        <button
+                          onClick={(e) => { e.stopPropagation(); handleSave(recipe); }}
+                          disabled={saving === id}
+                          className="flex items-center gap-1 text-sm text-cuisine-600 hover:text-cuisine-700 border border-cuisine-200 bg-cuisine-50 rounded-lg px-3 py-1.5 font-medium transition-colors disabled:opacity-50"
+                        >
+                          {saving === id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <BookmarkPlus className="w-3.5 h-3.5" />
+                          )}
+                          Ajouter
+                        </button>
+                      )
                     )}
                     {isExpanded ? (
                       <ChevronUp className="w-5 h-5 text-stone-400" />
@@ -323,7 +330,7 @@ export default function SuggestPage() {
           <p className="text-lg font-medium">Aucune suggestion</p>
           <p className="text-sm mt-1">
             {mode === "local"
-              ? "Aucune recette dans ta collection avec ces ingrédients. Essaie avec l'IA !"
+              ? "Aucune recette dans la collection avec ces ingrédients. Essaie avec l'IA !"
               : "Essaie avec d'autres ingrédients"}
           </p>
         </div>
