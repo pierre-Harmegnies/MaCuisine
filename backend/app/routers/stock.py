@@ -20,6 +20,47 @@ async def list_locations():
     return locations
 
 
+@router.get("/search")
+async def check_stock(names: list[str] = Query()):
+    db = get_db()
+    found: list[dict] = []
+    all_items: list[dict] = []
+
+    async for loc in db.stock_locations.find():
+        for item in loc.get("items", []):
+            all_items.append({
+                "name": item["name"],
+                "quantity": item.get("quantity"),
+                "unit": item.get("unit"),
+                "location_name": loc["name"],
+                "sub_location": item.get("location"),
+            })
+
+    for search_name in names:
+        search_lower = search_name.strip().lower()
+        if not search_lower:
+            continue
+        search_words = search_lower.split()
+        for stock_item in all_items:
+            item_lower = stock_item["name"].lower()
+            match = (
+                search_lower in item_lower
+                or item_lower in search_lower
+                or any(w in item_lower for w in search_words if len(w) >= 3)
+            )
+            if match:
+                found.append({
+                    "search_name": search_name,
+                    "stock_name": stock_item["name"],
+                    "quantity": stock_item["quantity"],
+                    "unit": stock_item["unit"],
+                    "location_name": stock_item["location_name"],
+                    "sub_location": stock_item["sub_location"],
+                })
+
+    return found
+
+
 @router.post("", status_code=201)
 async def create_location(data: StockLocationCreate):
     db = get_db()
@@ -72,38 +113,3 @@ async def delete_location(location_id: str):
     result = await db.stock_locations.delete_one({"_id": ObjectId(location_id)})
     if result.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Emplacement introuvable")
-
-
-@router.get("/search")
-async def check_stock(names: list[str] = Query()):
-    db = get_db()
-    found: list[dict] = []
-    all_items: list[dict] = []
-
-    async for loc in db.stock_locations.find():
-        for item in loc.get("items", []):
-            all_items.append({
-                "name": item["name"],
-                "quantity": item.get("quantity"),
-                "unit": item.get("unit"),
-                "location_name": loc["name"],
-                "sub_location": item.get("location"),
-            })
-
-    for search_name in names:
-        search_lower = search_name.strip().lower()
-        if not search_lower:
-            continue
-        for stock_item in all_items:
-            item_lower = stock_item["name"].lower()
-            if search_lower in item_lower or item_lower in search_lower:
-                found.append({
-                    "search_name": search_name,
-                    "stock_name": stock_item["name"],
-                    "quantity": stock_item["quantity"],
-                    "unit": stock_item["unit"],
-                    "location_name": stock_item["location_name"],
-                    "sub_location": stock_item["sub_location"],
-                })
-
-    return found

@@ -27,6 +27,17 @@ GREY_BG = colors.HexColor("#f5f5f4")
 GREY_BORDER = colors.HexColor("#d6d3d1")
 
 
+def _slot_items(slot) -> list[dict]:
+    """Retourne les items d'un slot, en gérant l'ancien format (un seul item)."""
+    if not slot:
+        return []
+    if "items" in slot:
+        return slot.get("items") or []
+    if slot.get("recipe_slug") or slot.get("custom_text"):
+        return [slot]
+    return []
+
+
 @router.get("/{menu_id}/pdf")
 async def export_pdf(menu_id: str):
     db = get_db()
@@ -38,11 +49,12 @@ async def export_pdf(menu_id: str):
     for day in DAYS:
         for meal in MEALS:
             slot = menu.get("slots", {}).get(day, {}).get(meal, {})
-            slug = slot.get("recipe_slug")
-            if slug and slug not in recipe_cache:
-                recipe = await db.recipes.find_one({"slug": slug})
-                if recipe:
-                    recipe_cache[slug] = recipe
+            for item in _slot_items(slot):
+                slug = item.get("recipe_slug")
+                if slug and slug not in recipe_cache:
+                    recipe = await db.recipes.find_one({"slug": slug})
+                    if recipe:
+                        recipe_cache[slug] = recipe
 
     buf = io.BytesIO()
     doc = SimpleDocTemplate(
@@ -130,18 +142,28 @@ async def export_pdf(menu_id: str):
             collation_row.append(Paragraph("", cell_style))
     data.append(collation_row)
 
+    notes_row = [Paragraph("Notes", meal_style)]
+    for day in DAYS:
+        text = menu.get("notes", {}).get(day, "")
+        if text:
+            notes_row.append(Paragraph(text.replace("\n", "<br/>"), cell_italic))
+        else:
+            notes_row.append(Paragraph("", cell_style))
+    data.append(notes_row)
+
     cal_row = [Paragraph("<b>Total kcal</b>", meal_style)]
     for day in DAYS:
         total = 0
         has_data = False
         for meal in MEALS:
             slot = menu.get("slots", {}).get(day, {}).get(meal, {})
-            slug = slot.get("recipe_slug")
-            if slug and slug in recipe_cache:
-                cal = recipe_cache[slug].get("calories_per_serving")
-                if cal:
-                    total += cal
-                    has_data = True
+            for item in _slot_items(slot):
+                slug = item.get("recipe_slug")
+                if slug and slug in recipe_cache:
+                    cal = recipe_cache[slug].get("calories_per_serving")
+                    if cal:
+                        total += cal
+                        has_data = True
         if has_data:
             cal_row.append(Paragraph(f"<b>{total} kcal</b>", cell_bold))
         else:
@@ -168,12 +190,13 @@ async def export_pdf(menu_id: str):
     for day in DAYS:
         for meal in MEALS:
             slot = menu.get("slots", {}).get(day, {}).get(meal, {})
-            slug = slot.get("recipe_slug")
-            if slug and slug in recipe_cache:
-                recipe = recipe_cache[slug]
-                if recipe.get("ingredients"):
+            for item in _slot_items(slot):
+                slug = item.get("recipe_slug")
+                if slug and slug in recipe_cache and recipe_cache[slug].get("ingredients"):
                     has_ingredients = True
                     break
+            if has_ingredients:
+                break
         if has_ingredients:
             break
 
@@ -190,21 +213,22 @@ async def export_pdf(menu_id: str):
             lines = []
             for meal in MEALS:
                 slot = menu.get("slots", {}).get(day, {}).get(meal, {})
-                slug = slot.get("recipe_slug")
-                if slug and slug in recipe_cache:
-                    recipe = recipe_cache[slug]
-                    ingredients = recipe.get("ingredients", [])
-                    if ingredients:
-                        lines.append(f"<b>{recipe['title']}</b>")
-                        for ing in ingredients:
-                            parts = []
-                            if ing.get("quantity"):
-                                parts.append(str(ing["quantity"]))
-                            if ing.get("unit"):
-                                parts.append(ing["unit"])
-                            parts.append(ing["name"])
-                            lines.append("· " + " ".join(parts))
-                        lines.append("")
+                for item in _slot_items(slot):
+                    slug = item.get("recipe_slug")
+                    if slug and slug in recipe_cache:
+                        recipe = recipe_cache[slug]
+                        ingredients = recipe.get("ingredients", [])
+                        if ingredients:
+                            lines.append(f"<b>{recipe['title']}</b>")
+                            for ing in ingredients:
+                                parts = []
+                                if ing.get("quantity"):
+                                    parts.append(str(ing["quantity"]))
+                                if ing.get("unit"):
+                                    parts.append(ing["unit"])
+                                parts.append(ing["name"])
+                                lines.append("· " + " ".join(parts))
+                            lines.append("")
             ing_row.append(Paragraph("<br/>".join(lines), cell_small))
         ing_data.append(ing_row)
 
@@ -234,28 +258,33 @@ async def export_pdf(menu_id: str):
 
 
 def _build_cell(slot, recipe_cache, bold_style, italic_style, small_style):
-    slug = slot.get("recipe_slug")
-    custom = slot.get("custom_text")
-
-    if slug and slug in recipe_cache:
-        recipe = recipe_cache[slug]
-        parts = [Paragraph(recipe["title"], bold_style)]
-        meta = []
-        cal = recipe.get("calories_per_serving")
-        if cal:
-            meta.append(f"{cal} kcal")
-        prep = recipe.get("prep_time_minutes")
-        cook = recipe.get("cook_time_minutes")
-        total = recipe.get("total_time_minutes") or ((prep or 0) + (cook or 0)) or None
-        if total:
-            meta.append(f"{total} min")
-        portions = recipe.get("portions")
-        if portions:
-            meta.append(f"{portions} pers.")
-        if meta:
-            parts.append(Paragraph(" · ".join(meta), small_style))
-        return parts
-    elif custom:
-        return Paragraph(custom.replace("\n", "<br/>"), italic_style)
-    else:
+    items = _slot_items(slot)
+    if not items:
         return Paragraph("", italic_style)
+
+    parts = []
+    for idx, item in enumerate(items):
+        if idx > 0:
+            parts.append(Spacer(1, 0.12 * cm))
+        slug = item.get("recipe_slug")
+        custom = item.get("custom_text")
+        if slug and slug in recipe_cache:
+            recipe = recipe_cache[slug]
+            parts.append(Paragraph(recipe["title"], bold_style))
+            meta = []
+            cal = recipe.get("calories_per_serving")
+            if cal:
+                meta.append(f"{cal} kcal")
+            prep = recipe.get("prep_time_minutes")
+            cook = recipe.get("cook_time_minutes")
+            total = recipe.get("total_time_minutes") or ((prep or 0) + (cook or 0)) or None
+            if total:
+                meta.append(f"{total} min")
+            portions = recipe.get("portions")
+            if portions:
+                meta.append(f"{portions} pers.")
+            if meta:
+                parts.append(Paragraph(" · ".join(meta), small_style))
+        elif custom:
+            parts.append(Paragraph(custom.replace("\n", "<br/>"), italic_style))
+    return parts

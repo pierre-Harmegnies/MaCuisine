@@ -11,7 +11,7 @@ USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTM
 SCRAPE_PROMPT = """Extrais la recette de cette page web et retourne un JSON avec exactement ces champs :
 {
   "title": "titre de la recette",
-  "category": "Entrée froide" ou "Entrée chaude" ou "Plat" ou "Dessert" (choisir la plus appropriée, ou null si incertain),
+  "category": "Entrée froide" ou "Entrée chaude" ou "Plat" ou "Accompagnement" ou "Salade" ou "Dessert" (choisir la plus appropriée, ou null si incertain),
   "portions": nombre de portions (entier ou null),
   "prep_time_minutes": temps de préparation en minutes (entier ou null),
   "cook_time_minutes": temps de cuisson en minutes (entier ou null),
@@ -161,7 +161,8 @@ def _parse_ingredient_string(text: str) -> dict:
 
 def _convert_jsonld(data: dict) -> dict:
     ingredients = []
-    for ing in data.get("recipeIngredient", []):
+    raw_ingredients = data.get("recipeIngredient") or data.get("ingredients") or []
+    for ing in raw_ingredients:
         ingredients.append(_parse_ingredient_string(str(ing)))
 
     steps = []

@@ -81,9 +81,16 @@ async def delete_recipe(slug: str) -> bool:
     return result.deleted_count > 0
 
 
-async def get_all_tags() -> list[str]:
+async def get_all_tags() -> list[dict]:
     db = get_db()
-    return await db.recipes.distinct("tags")
+    pipeline = [
+        {"$unwind": "$tags"},
+        {"$group": {"_id": "$tags", "count": {"$sum": 1}}},
+        {"$sort": {"count": -1, "_id": 1}},
+        {"$project": {"_id": 0, "tag": "$_id", "count": 1}},
+    ]
+    cursor = db.recipes.aggregate(pipeline)
+    return await cursor.to_list(length=None)
 
 
 async def _unique_slug(title: str, exclude_slug: str | None = None) -> str:

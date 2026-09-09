@@ -10,7 +10,7 @@ class StockItem(BaseModel):
     unit: Optional[str] = None
     date_added: Optional[str] = None
     expiry_date: Optional[str] = None
-    priority: bool = False
+    priority: int = 0
     location: Optional[str] = None
     notes: Optional[str] = None
 

@@ -14,7 +14,7 @@ from app.services.parser import parse_recipe_text
 EXTRACTION_PROMPT = """Extrais la recette de ce document et retourne un JSON avec exactement ces champs :
 {
   "title": "titre de la recette",
-  "category": "Entrée froide" ou "Entrée chaude" ou "Plat" ou "Dessert" (choisir la plus appropriée, ou null si incertain),
+  "category": "Entrée froide" ou "Entrée chaude" ou "Plat" ou "Accompagnement" ou "Salade" ou "Dessert" (choisir la plus appropriée, ou null si incertain),
   "portions": nombre de portions (entier ou null),
   "prep_time_minutes": temps de préparation en minutes (entier ou null),
   "cook_time_minutes": temps de cuisson en minutes (entier ou null),

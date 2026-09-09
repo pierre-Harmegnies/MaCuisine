@@ -24,7 +24,7 @@ Retourne UNIQUEMENT un JSON (sans markdown) avec ce format :
 [
   {{
     "title": "Nom de la recette",
-    "category": "Entrée froide" ou "Entrée chaude" ou "Plat" ou "Dessert",
+    "category": "Entrée froide" ou "Entrée chaude" ou "Plat" ou "Accompagnement" ou "Salade" ou "Dessert",
     "calories_per_serving": estimation kcal par portion (entier),
     "portions": nombre de portions (entier),
     "prep_time_minutes": temps de préparation (entier),

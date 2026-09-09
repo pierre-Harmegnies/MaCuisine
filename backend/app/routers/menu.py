@@ -10,7 +10,36 @@ router = APIRouter()
 
 
 def _empty_slots() -> dict:
-    return {day: {meal: {"recipe_slug": None, "recipe_title": None, "custom_text": None} for meal in MEALS} for day in DAYS}
+    return {day: {meal: {"items": []} for meal in MEALS} for day in DAYS}
+
+
+def _normalize_slot(slot) -> dict:
+    """Convertit un ancien slot (un seul item) vers le nouveau format (liste)."""
+    if not slot:
+        return {"items": []}
+    if "items" in slot:
+        return {"items": slot.get("items") or []}
+    # Ancien format : recipe_slug / custom_text directement dans le slot
+    if slot.get("recipe_slug") or slot.get("custom_text"):
+        return {
+            "items": [
+                {
+                    "recipe_slug": slot.get("recipe_slug"),
+                    "recipe_title": slot.get("recipe_title"),
+                    "custom_text": slot.get("custom_text"),
+                }
+            ]
+        }
+    return {"items": []}
+
+
+def _normalize_menu(doc: dict) -> dict:
+    slots = doc.get("slots") or {}
+    for day in DAYS:
+        day_slots = slots.get(day) or {}
+        slots[day] = {meal: _normalize_slot(day_slots.get(meal)) for meal in MEALS}
+    doc["slots"] = slots
+    return doc
 
 
 @router.get("")
@@ -19,7 +48,7 @@ async def list_all():
     menus = []
     async for doc in db.menus.find().sort("created_at", -1):
         doc["_id"] = str(doc["_id"])
-        menus.append(doc)
+        menus.append(_normalize_menu(doc))
     return menus
 
 
@@ -32,6 +61,7 @@ async def create(data: WeeklyMenuCreate):
         "week_start": data.week_start,
         "slots": _empty_slots(),
         "collations": {day: "" for day in DAYS},
+        "notes": {day: "" for day in DAYS},
         "created_at": now,
         "updated_at": now,
     }
@@ -47,7 +77,7 @@ async def get_one(menu_id: str):
     if not doc:
         raise HTTPException(status_code=404, detail="Menu introuvable")
     doc["_id"] = str(doc["_id"])
-    return doc
+    return _normalize_menu(doc)
 
 
 @router.put("/{menu_id}")
@@ -59,10 +89,9 @@ async def update(menu_id: str, data: WeeklyMenuUpdate):
         for day, meals in update_data["slots"].items():
             slots[day] = {}
             for meal, slot in meals.items():
-                if isinstance(slot, dict):
-                    slots[day][meal] = slot
-                else:
-                    slots[day][meal] = slot.model_dump()
+                slots[day][meal] = _normalize_slot(
+                    slot if isinstance(slot, dict) else slot.model_dump()
+                )
         update_data["slots"] = slots
     update_data["updated_at"] = datetime.now(timezone.utc)
     result = await db.menus.find_one_and_update(
@@ -73,7 +102,7 @@ async def update(menu_id: str, data: WeeklyMenuUpdate):
     if not result:
         raise HTTPException(status_code=404, detail="Menu introuvable")
     result["_id"] = str(result["_id"])
-    return result
+    return _normalize_menu(result)
 
 
 @router.delete("/{menu_id}", status_code=204)
@@ -91,23 +120,26 @@ async def generate_shopping_list(menu_id: str):
     if not menu:
         raise HTTPException(status_code=404, detail="Menu introuvable")
 
+    menu = _normalize_menu(menu)
+
     all_items = []
     for day, meals in menu.get("slots", {}).items():
         for meal, slot in meals.items():
-            slug = slot.get("recipe_slug")
-            if not slug:
-                continue
-            recipe = await db.recipes.find_one({"slug": slug})
-            if not recipe:
-                continue
-            for ing in recipe.get("ingredients", []):
-                all_items.append({
-                    "name": ing["name"],
-                    "quantity": ing.get("quantity"),
-                    "unit": ing.get("unit"),
-                    "checked": False,
-                    "from_recipe": recipe["title"],
-                })
+            for item in slot.get("items", []):
+                slug = item.get("recipe_slug")
+                if not slug:
+                    continue
+                recipe = await db.recipes.find_one({"slug": slug})
+                if not recipe:
+                    continue
+                for ing in recipe.get("ingredients", []):
+                    all_items.append({
+                        "name": ing["name"],
+                        "quantity": ing.get("quantity"),
+                        "unit": ing.get("unit"),
+                        "checked": False,
+                        "from_recipe": recipe["title"],
+                    })
 
     merged = _merge_items(all_items)
 
