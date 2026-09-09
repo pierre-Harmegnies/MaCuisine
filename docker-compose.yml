@@ -1,5 +1,6 @@
 services:
   mongodb:
+    restart: unless-stopped
     image: mongo:7
     container_name: cuisine-mongo
     volumes:
@@ -10,6 +11,7 @@ services:
       MONGO_INITDB_DATABASE: gestion_cuisine
 
   backend:
+    restart: unless-stopped
     build: ./backend
     container_name: cuisine-api
     ports:
@@ -21,10 +23,16 @@ services:
     depends_on:
       - mongodb
     volumes:
-      - ./backend/app:/app/app
-      - C:\CuisineImages:/app/uploads
+      # Note: le bind mount du code (./backend/app) est désactivé car le démon
+      # Docker de cet environnement n'a pas accès aux chemins /shared au runtime,
+      # ce qui montait un dossier vide et masquait le code de l'image.
+      # Le backend tourne donc sur le code intégré à l'image → reconstruire
+      # l'image (docker compose build backend) après chaque modif backend.
+      # - ./backend/app:/app/app
+      - C:\CuisineData\images:/app/uploads
 
   frontend:
+    restart: unless-stopped
     build: ./frontend
     container_name: cuisine-web
     ports:
